@@ -24,6 +24,8 @@
 use core::cmp::Ordering;
 use core::hash::{Hash, Hasher};
 
+use alloc::sync::Arc;
+
 #[cfg(feature = "baid64")]
 pub use _baid64::ParseAddrError;
 use aluvm::fe256;
@@ -435,7 +437,7 @@ impl Operation {
 
 /// Provably verified operation, which can be constructed only by running [`Codex::verify`] method.
 #[derive(Clone, Eq, Debug)]
-pub struct VerifiedOperation(Opid, Operation);
+pub struct VerifiedOperation(Opid, Arc<Operation>);
 
 impl PartialEq for VerifiedOperation {
     fn eq(&self, other: &Self) -> bool { self.0 == other.0 }
@@ -449,7 +451,7 @@ impl Ord for VerifiedOperation {
 
 impl VerifiedOperation {
     #[doc(hidden)]
-    pub(crate) fn new_unchecked(opid: Opid, operation: Operation) -> Self { Self(opid, operation) }
+    pub(crate) fn new_unchecked(opid: Opid, operation: Arc<Operation>) -> Self { Self(opid, operation) }
 
     /// Get the operation id.
     ///
@@ -461,9 +463,16 @@ impl VerifiedOperation {
     #[inline]
     pub fn as_operation(&self) -> &Operation { &self.1 }
 
-    /// Release the operation, discarding the verification status and cached opid.
+    /// Return a shared reference-counted pointer to the verified operation data.
     #[inline]
-    pub fn into_operation(self) -> Operation { self.1 }
+    pub fn operation_arc(&self) -> Arc<Operation> { Arc::clone(&self.1) }
+
+    /// Release the operation, discarding the verification status and cached opid.
+    ///
+    /// If the operation is still shared, this clones the operation data. Use [`Self::operation_arc`]
+    /// when shared ownership is sufficient.
+    #[inline]
+    pub fn into_operation(self) -> Operation { Arc::unwrap_or_clone(self.1) }
 }
 
 #[cfg(test)]
@@ -541,5 +550,14 @@ mod test {
         assert_eq!(genesis.opid(contract_id), genesis.to_operation(contract_id).opid());
         let other_contract_id = ContractId::from_byte_array(Sha256::digest(b"test"));
         assert_ne!(genesis.opid(contract_id), genesis.to_operation(other_contract_id).opid())
+    }
+
+    #[test]
+    fn verified_operation_preserves_shared_allocation() {
+        let operation = Arc::new(Operation::strict_dumb());
+        let verified = VerifiedOperation::new_unchecked(operation.opid(), Arc::clone(&operation));
+
+        assert!(Arc::ptr_eq(&operation, &verified.operation_arc()));
+        assert_eq!(verified.as_operation(), operation.as_ref());
     }
 }

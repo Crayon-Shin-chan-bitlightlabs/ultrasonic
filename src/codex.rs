@@ -23,6 +23,7 @@
 
 use std::cmp::Ordering;
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 
 use aluvm::alu::regs::Status;
 use aluvm::alu::{CoreConfig, CoreExt, Lib, LibId, LibSite, Vm};
@@ -161,10 +162,11 @@ impl Codex {
     pub fn verify(
         &self,
         contract_id: ContractId,
-        operation: Operation,
+        operation: impl Into<Arc<Operation>>,
         memory: &impl Memory,
         repo: &impl LibRepo,
     ) -> Result<VerifiedOperation, CallError> {
+        let operation = operation.into();
         let resolver = |lib_id: LibId| {
             let lib = repo.get_lib(lib_id)?;
             // We must have this verification to avoid hacking from the client libraries.
